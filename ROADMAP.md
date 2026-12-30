@@ -5,13 +5,22 @@
 ### Milestone 1.1 — Green path in CI (this sprint)
 - [ ] Sample video generation (espeak-ng + FFmpeg)
 - [ ] Transcription (faster-whisper)
-- [ ] Silence cutting
+- [ ] Silence cutting before caption timestamps
 - [ ] Caption burn-in
 - [ ] 9:16 MP4 artifact
+- [ ] Unit tests for SRT and the silence filter
+
+Code for this milestone is in `karkhana/reel.py`. It is done only when CI on `main` is green.
+
+### Milestone 1.1b — Caption languages
+Phase 1 is not done until all three exist. English is the 1.1 sample.
+- [ ] English captions on a real render (1.1)
+- [ ] Urdu captions
+- [ ] Roman Urdu captions
 
 ### Milestone 1.2 — Motion design
-- [ ] HyperFrames (or equivalent open motion layer)
-- [ ] Simple text animations / lower-thirds
+- [ ] HyperFrames CLI (Apache-2.0, not the Studio app), shelled out, not vendored
+- [ ] Simple title or lower-third on the sample short
 - [ ] Brandable template skeleton
 
 ### Milestone 1.3 — Real input path
