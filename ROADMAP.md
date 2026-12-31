@@ -3,14 +3,14 @@
 ## Phase 1 — Reel Engine (current)
 
 ### Milestone 1.1 — Green path in CI (this sprint)
-- [ ] Sample video generation (espeak-ng + FFmpeg)
-- [ ] Transcription (faster-whisper)
-- [ ] Silence cutting before caption timestamps
-- [ ] Caption burn-in
-- [ ] 9:16 MP4 artifact
-- [ ] Unit tests for SRT and the silence filter
+- [x] Sample video generation (espeak-ng + FFmpeg)
+- [x] Transcription (faster-whisper)
+- [x] Silence cutting before caption timestamps
+- [x] Caption burn-in
+- [x] 9:16 MP4 artifact
+- [x] Unit tests for SRT and the silence filter
 
-Code for this milestone is in `karkhana/reel.py`. It is done only when CI on `main` is green.
+Checked against [run 52897439431](https://github.com/Ansir15/karkhana/actions/runs/52897439431) on PR #1: 18 tests passed, `1080x1920`, silence `10.008s -> 7.588s`, artifact uploaded. Code is in `karkhana/reel.py`. It stays checked only while CI on `main` is green.
 
 ### Milestone 1.1b — Caption languages
 Phase 1 is not done until all three exist. English is the 1.1 sample.
