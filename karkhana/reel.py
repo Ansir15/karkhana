@@ -9,10 +9,13 @@ from __future__ import annotations
 
 import argparse
 import sys
+import time
 from pathlib import Path
 
 from karkhana.media import (
+    WHISPER_SAMPLE_RATE,
     assert_vertical_short,
+    decode_pcm_f32le,
     escape_filter_path,
     probe,
     require_tool,
@@ -142,6 +145,45 @@ def cut_silence(source: Path, dest: Path) -> dict:
     }
 
 
+def samples_from_pcm(pcm: bytes):
+    """float32 waveform for faster-whisper. A copy, because frombuffer is read-only."""
+    import numpy as np
+
+    if len(pcm) < 4 or len(pcm) % 4 != 0:
+        raise RuntimeError("decoded audio is not a non-empty float32 buffer")
+    samples = np.frombuffer(pcm, dtype="<f4").copy()
+    if samples.size == 0 or not np.isfinite(samples).all():
+        raise RuntimeError("decoded audio is empty or not finite")
+    return samples
+
+
+def _whisper_model(model_size: str):
+    """Load the CPU model. Retry hub/network failures, not programming errors."""
+    from faster_whisper import WhisperModel
+
+    delay = 2.0
+    last: Exception | None = None
+    for attempt in range(3):
+        try:
+            return WhisperModel(model_size, device="cpu", compute_type="int8")
+        except (TypeError, ValueError, ImportError):
+            raise
+        except Exception as exc:
+            last = exc
+            if attempt == 2:
+                break
+            time.sleep(delay)
+            delay *= 2
+    raise RuntimeError(f"could not load faster-whisper model {model_size!r}: {last}") from last
+
+
+def _collect_segments(iterator) -> list[dict]:
+    return [
+        {"start": float(seg.start), "end": float(seg.end), "text": seg.text}
+        for seg in iterator
+    ]
+
+
 def transcribe(
     audio: Path,
     *,
@@ -149,35 +191,58 @@ def transcribe(
     model_size: str,
     initial_prompt: str | None = None,
 ) -> dict:
-    """Transcribe with faster-whisper on CPU. Empty output is a failure."""
-    from faster_whisper import WhisperModel
+    """Transcribe with faster-whisper on CPU. Empty output is a failure.
 
-    model = WhisperModel(model_size, device="cpu", compute_type="int8")
-    options = {
+    Audio is decoded with FFmpeg to 16 kHz mono float32 and passed as an array.
+    faster-whisper 1.2.1 would otherwise call av.open(metadata_errors=...), which
+    PyAV 19 rejects. See RESEARCH.md.
+    """
+    pcm = decode_pcm_f32le(audio, sample_rate=WHISPER_SAMPLE_RATE)
+    samples = samples_from_pcm(pcm)
+    model = _whisper_model(model_size)
+    attempts: list[dict] = []
+    hinted = {
         "language": language,
         "word_timestamps": False,
         "vad_filter": False,
+        "beam_size": 5,
     }
     if initial_prompt:
-        options["initial_prompt"] = initial_prompt
-    iterator, info = model.transcribe(str(audio), **options)
-    segments = [
-        {"start": float(seg.start), "end": float(seg.end), "text": seg.text}
-        for seg in iterator
-    ]
-    srt = segments_to_srt(segments)
-    if not srt.strip():
+        hinted["initial_prompt"] = initial_prompt
+    attempts.append(hinted)
+    attempts.append(
+        {
+            "language": language,
+            "word_timestamps": False,
+            "vad_filter": False,
+            "beam_size": 1,
+            "condition_on_previous_text": False,
+        }
+    )
+
+    chosen_segments: list[dict] = []
+    chosen_srt = ""
+    info = None
+    for options in attempts:
+        iterator, info = model.transcribe(samples, **options)
+        chosen_segments = _collect_segments(iterator)
+        chosen_srt = segments_to_srt(chosen_segments)
+        if chosen_srt.strip():
+            break
+    if not chosen_srt.strip():
         raise RuntimeError("faster-whisper returned no caption text")
     return {
         "language": language,
         "detected_language": getattr(info, "language", None),
         "model": model_size,
+        "sample_rate": WHISPER_SAMPLE_RATE,
+        "samples": int(samples.shape[0]),
         "segments": [
             {"start": s["start"], "end": s["end"], "text": clean_caption(s["text"])}
-            for s in segments
+            for s in chosen_segments
             if clean_caption(s["text"])
         ],
-        "srt": srt,
+        "srt": chosen_srt,
     }
 
 
@@ -307,6 +372,9 @@ def render(out_dir: Path, *, language: str, model_size: str, voice: str, pause_s
             {
                 "captions": str(srt_path),
                 "detected_language": transcript["detected_language"],
+                "sample_rate": transcript["sample_rate"],
+                "samples": transcript["samples"],
+                "audio_input": "pcm_f32le",
                 "segments": transcript["segments"],
             },
         ),

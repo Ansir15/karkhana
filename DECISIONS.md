@@ -43,3 +43,11 @@
 **Status**: Accepted  
 **Decision**: espeak-ng (GPL-3.0) and FFmpeg are system dependencies invoked by argument list, never copied into this repo. faster-whisper (MIT) is a pinned Python dependency.  
 **Why**: Keeps the Apache-2.0 repo free of copied GPL source.
+
+## ADR-008 — Decode speech with FFmpeg, not PyAV
+**Date**: 2026-12-31
+**Status**: Accepted
+**Context**: Run 52675350864 installed `faster-whisper==1.2.1` and `av==19.1.0`. Transcription then raised `TypeError: open() got an unexpected keyword argument 'metadata_errors'`. PyAV 19 removed that argument. The 1.2.1 wheel still passes it. No 1.2.2 release contains the upstream fix.
+**Decision**: `transcribe()` decodes the cut WAV with FFmpeg to 16 kHz mono float32 and passes the array to `WhisperModel.transcribe`. `requirements.txt` also pins `av>=16.1.0,<19` so a file-path decode inside the library still works. An empty transcript is retried once without the initial prompt, then fails. Model load retries transient errors three times.
+**Consequences**: The pipeline does not depend on the PyAV 19 keyword. Tests cover the array handoff without downloading weights. A local espeak render produced a 1080x1920 MP4 whose caption text matched the three script lines. CI is still the gate.
+

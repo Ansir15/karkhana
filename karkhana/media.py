@@ -41,6 +41,49 @@ def escape_filter_path(path: str) -> str:
     return "".join(out)
 
 
+WHISPER_SAMPLE_RATE = 16000
+
+
+def decode_pcm_f32le(path: Path, *, sample_rate: int = WHISPER_SAMPLE_RATE) -> bytes:
+    """Decode to mono little-endian float32 PCM using FFmpeg, not PyAV.
+
+    faster-whisper 1.2.1 opens files with av.open(metadata_errors=...), and
+    PyAV 19 removed that argument. Samples passed into the model skip that call.
+    """
+    require_tool("ffmpeg")
+    path = Path(path)
+    if not path.is_file():
+        raise FileNotFoundError(path)
+    if sample_rate < 8000:
+        raise ValueError("sample_rate must be >= 8000")
+    proc = subprocess.run(
+        [
+            "ffmpeg",
+            "-nostdin",
+            "-v",
+            "error",
+            "-i",
+            str(path),
+            "-ac",
+            "1",
+            "-ar",
+            str(sample_rate),
+            "-f",
+            "f32le",
+            "-acodec",
+            "pcm_f32le",
+            "pipe:1",
+        ],
+        capture_output=True,
+    )
+    if proc.returncode != 0:
+        tail = (proc.stderr or b"").decode("utf-8", "replace")[-1500:]
+        raise RuntimeError(f"ffmpeg could not decode {path}: {tail}")
+    if len(proc.stdout) < 4:
+        raise RuntimeError(f"ffmpeg decoded no samples from {path}")
+    return proc.stdout
+
+
 def silence_remove_filter(
     *,
     threshold_db: float = -40.0,
